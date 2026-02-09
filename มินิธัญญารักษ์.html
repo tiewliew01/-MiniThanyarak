@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard สรุปข้อมูลผู้ป่วย มินิธัญญารักษ์</title>
+    
+    <!-- Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <style>
+        body { font-family: 'Sarabun', sans-serif; background-color: #f3f4f6; }
+        .card { background: white; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); transition: transform 0.2s; }
+        .card:hover { transform: translateY(-5px); }
+        .text-header-green { color: #2ecc71; } 
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #fca5a5; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #f87171; }
+
+        /* Loader */
+        .loader { border: 5px solid #f3f3f3; border-top: 5px solid #3498db; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <!-- Navbar -->
+    <nav class="bg-white shadow-md p-4 sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <i class="fas fa-heartbeat text-red-500 text-2xl"></i>
+                <h1 class="text-2xl font-bold text-header-green">Mini Thanyarak <span class="text-sm font-normal text-gray-500">Dashboard</span></h1>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="window.location.reload()" class="bg-blue-100 hover:bg-blue-200 text-blue-600 px-4 py-2 rounded-full text-sm font-bold shadow-sm">
+                    <i class="fas fa-sync-alt mr-1"></i> Refresh
+                </button>
+                <label for="csvUpload" class="bg-green-100 hover:bg-green-200 text-green-600 px-4 py-2 rounded-full text-sm font-bold shadow-sm cursor-pointer">
+                    <i class="fas fa-file-upload mr-1"></i> Import CSV
+                </label>
+                <input type="file" id="csvUpload" accept=".csv" class="hidden" onchange="handleFileUpload(this)">
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container mx-auto p-6">
+        
+        <!-- Status Loading -->
+        <div id="loading" class="text-center py-10">
+            <div class="loader"></div>
+            <p class="text-gray-500">กำลังประมวลผลข้อมูล...</p>
+        </div>
+
+        <!-- Dashboard Grid -->
+        <div id="dashboardContent" class="hidden">
+            
+            <!-- Row 1: Yearly Comparison -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8 mt-4">
+                <div class="card p-4 col-span-1">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-chart-bar text-pink-500"></i> จำนวนผู้ป่วยรายปี</h3>
+                    <canvas id="chartPatientYear"></canvas>
+                </div>
+                <div class="card p-4 col-span-1">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-chart-line text-green-500"></i> Retention Rate (%)</h3>
+                    <canvas id="chartRetention"></canvas>
+                </div>
+                <div class="card p-4 col-span-1">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-running text-red-500"></i> ข้อมูลการหลบหนี</h3>
+                    <canvas id="chartEscape"></canvas>
+                </div>
+            </div>
+
+            <!-- Row 2: Demographics (Pie Charts) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-chart-pie text-purple-500"></i> สัดส่วนตามช่วงอายุ</h3>
+                    <div class="h-64 flex justify-center">
+                        <canvas id="chartAge"></canvas>
+                    </div>
+                </div>
+                <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-pills text-yellow-500"></i> ประเภทสารเสพติด</h3>
+                    <div class="h-64 flex justify-center">
+                        <canvas id="chartDrug"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Row 3: Source (Left) & Province (Right) -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-ambulance text-orange-500"></i> ช่องทางการรับผู้ป่วย</h3>
+                    <canvas id="chartSource"></canvas>
+                </div>
+                <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-map-marked-alt text-blue-500"></i> ข้อมูลผู้ป่วยแยกตามจังหวัด</h3>
+                    <canvas id="chartProvince"></canvas>
+                </div>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                 <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-city text-indigo-500"></i> ข้อมูลแยกรายอำเภอ</h3>
+                    <canvas id="chartDistrict"></canvas>
+                </div>
+                <div class="card p-4">
+                    <h3 class="font-bold text-gray-600 mb-4"><i class="fas fa-home text-teal-500"></i> ข้อมูลแยกรายตำบล</h3>
+                    <canvas id="chartSubDistrict"></canvas>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-white mt-12 py-6 border-t">
+        <div class="container mx-auto text-center text-gray-400 text-sm">
+            <p>© 2024 มินิธัญญารักษ์ Dashboard System.</p>
+        </div>
+    </footer>
+
+    <!-- Script Logic -->
+    <script>
+        // Register Chart DataLabels
+        Chart.register(ChartDataLabels);
+        Chart.defaults.set('plugins.datalabels', {
+            color: '#444',
+            anchor: 'end',
+            align: 'end',
+            offset: -2,
+            font: { weight: 'bold', size: 11 },
+            backgroundColor: 'rgba(255, 255, 255, 0.7)',
+            borderRadius: 4,
+            padding: 2
+        });
+
+        // ** Embedded Data (Standalone Mode) **
+        const embeddedCSV = `ปี,retention ,จำนวนผู้ป่วย,ข้อมูลการหลบหนี,ข้อมูลการรับผู้ป่วย,จำนวน ,จังหวัด,จำนวนรายจังหวัด,ตำบล,จำนวนรายตำบล,อำเภอ,จำนวนรายอำเภอ,แบ่งตามช่วงอายุ,จำนวน(ราย),ประเภทการใช้สารเสพติด,จำนวนราย
+2566,70.31,31,11,คุมประพฤติส่งมา,2,บุรีรัมย์,28,โดด,43,ขุนหาญ,33,ช่วงอายุต่ำกว่า 18 ปี,26,ผู้ติด,282
+2567,77.05,238,17,รับ Refer รพ.ต้นทาง,346,อุบลราชธานี,17,ผือใหญ่,17,อุทุมพรพิสัย,20,ช่วงอายุ 18-20 ปี,28,ผู้ใช้,11
+2568,92.96,148,2,ปกครองนำส่ง,36,ร้อยเอ็ด,12,หนองม้า,27,เมืองศรีสะเกษ,21,ช่วงอายุ 21-30 ปี,208,ผู้เสพ,145
+2569,94.34,44,3,นำตรวจนำส่ง,22,สุรินทร์,12,เสียว,16,กันทรารมย์,17,ช่วงอายุ 31-40 ปี,133,บำบัดสุรา,23
+,,,,สมัครใจมาบำบัด,45,,,,,,,,,,,,`;
+
+        // Colors (Vibrant Palette)
+        const vibrantColors = [
+            '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40', 
+            '#8AC926', '#1982C4', '#6A4C93', '#FF595E', '#FFCA3A', '#2ecc71', '#e74c3c'
+        ];
+
+        let chartInstances = {}; 
+
+        // --- Init ---
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchData();
+        });
+
+        // --- Data Fetching (Standalone) ---
+        function fetchData() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('dashboardContent').style.display = 'none';
+
+            // Parse embedded data directly
+            Papa.parse(embeddedCSV, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    processData(results.data);
+                },
+                error: function(err) {
+                    Swal.fire('Error', 'ไม่สามารถอ่านข้อมูลได้: ' + err, 'error');
+                }
+            });
+        }
+
+        function handleFileUpload(input) {
+            const file = input.files[0];
+            if (file) {
+                Papa.parse(file, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        Swal.fire('สำเร็จ', 'นำเข้าข้อมูลเรียบร้อยแล้ว', 'success');
+                        processData(results.data);
+                    }
+                });
+            }
+        }
+
+        // --- Data Processing ---
+        function processData(data) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('dashboardContent').style.display = 'block';
+
+            // Clean Data Keys
+            data = data.map(row => {
+                const newRow = {};
+                for (let key in row) {
+                    newRow[key.trim()] = row[key];
+                }
+                return newRow;
+            });
+
+            // Helper: Get data safely
+            const getCol = (key) => data.map(r => r[key]).filter(v => v !== undefined && v !== "");
+            const getNumCol = (key) => data.map(r => parseFloat(r[key]) || 0).filter((v, i) => data[i][key] !== undefined && data[i][key] !== "");
+
+            // Year Data
+            const years = getCol('ปี');
+            const patients = getNumCol('จำนวนผู้ป่วย'); 
+            const retention = getNumCol('retention');
+            const escapes = getNumCol('ข้อมูลการหลบหนี'); 
+            
+            // Referrals
+            const sources = getCol('ข้อมูลการรับผู้ป่วย');
+            const sourceCounts = getNumCol('จำนวน'); 
+            
+            // Province
+            const provinces = getCol('จังหวัด');
+            const provCounts = getNumCol('จำนวนรายจังหวัด');
+
+            // District (Amphoe)
+            const amphoes = getCol('อำเภอ');
+            const amphoeCounts = getNumCol('จำนวนรายอำเภอ');
+
+            // Tambon
+            const tambons = getCol('ตำบล');
+            const tambonCounts = getNumCol('จำนวนรายตำบล');
+
+            // Age
+            const ages = getCol('แบ่งตามช่วงอายุ');
+            const ageCounts = getNumCol('จำนวน(ราย)');
+
+            // Drugs
+            const drugs = getCol('ประเภทการใช้สารเสพติด');
+            const drugCounts = getNumCol('จำนวนราย');
+
+            // --- Render Charts ---
+            renderChart('chartPatientYear', 'bar', years, patients, 'จำนวนผู้ป่วย', vibrantColors);
+            renderChart('chartRetention', 'line', years, retention, 'Retention Rate (%)', '#4BC0C0');
+            renderChart('chartEscape', 'bar', years, escapes, 'จำนวนการหลบหนี', vibrantColors);
+            
+            renderChart('chartSource', 'bar', sources, sourceCounts, 'จำนวนราย', vibrantColors); 
+            renderChart('chartProvince', 'bar', provinces, provCounts, 'จำนวนรายจังหวัด', vibrantColors);
+            
+            renderChart('chartDistrict', 'bar', amphoes, amphoeCounts, 'จำนวนรายอำเภอ', vibrantColors);
+            renderChart('chartSubDistrict', 'bar', tambons, tambonCounts, 'จำนวนรายตำบล', vibrantColors);
+
+            renderPieChart('chartAge', ages, ageCounts);
+            renderPieChart('chartDrug', drugs, drugCounts);
+        }
+
+        // --- Chart Functions ---
+        function renderChart(canvasId, type, labels, data, label, colorOrColors) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (chartInstances[canvasId]) chartInstances[canvasId].destroy();
+
+            // Prepare colors
+            let bgColors;
+            let borderColors;
+
+            if (Array.isArray(colorOrColors)) {
+                // If input is array (for multi-colored bars), use it cyclically
+                bgColors = data.map((_, i) => colorOrColors[i % colorOrColors.length]);
+                borderColors = bgColors;
+            } else {
+                // Single color
+                bgColors = colorOrColors;
+                borderColors = colorOrColors;
+            }
+
+            chartInstances[canvasId] = new Chart(ctx, {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: label,
+                        data: data,
+                        backgroundColor: bgColors,
+                        borderColor: borderColors,
+                        borderWidth: 1,
+                        borderRadius: 6,
+                        fill: type === 'line' ? false : true,
+                        tension: 0.3 // Smooth line
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true }
+                    },
+                    plugins: {
+                        legend: { display: type === 'line' }, 
+                        datalabels: {
+                            display: true, 
+                            anchor: 'end',
+                            align: 'top',
+                            formatter: Math.round,
+                            font: {
+                                weight: 'bold'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderPieChart(canvasId, labels, data) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (chartInstances[canvasId]) chartInstances[canvasId].destroy();
+
+            chartInstances[canvasId] = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: vibrantColors,
+                        borderWidth: 2,
+                        borderColor: '#fff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: { position: 'right' },
+                        datalabels: {
+                            color: '#333',
+                            anchor: 'end',
+                            align: 'start',
+                            offset: 10,
+                            formatter: (value, ctx) => {
+                                let sum = 0;
+                                let dataArr = ctx.chart.data.datasets[0].data;
+                                dataArr.map(data => { sum += data; });
+                                let percentage = (value*100 / sum).toFixed(1)+"%";
+                                return percentage;
+                            },
+                            font: {
+                                weight: 'bold',
+                                size: 11
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+    </script>
+</body>
+</html>
